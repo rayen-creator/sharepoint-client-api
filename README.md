@@ -18,7 +18,8 @@
 - 🧠 Fluent interface for building SharePoint API requests  
 - 🌐 Supports **site** and **admin** endpoints  
 - 🔍 Query builders: `select`, `filter`, `expand`, `orderBy`, `top`, `skip`  
-- 🔧 Full CRUD support: `get`, `post`, `put`, `patch`, `delete`  
+- 🔧 Full CRUD support: `get`, `post`, `put`, `patch`, `delete`
+- 🧾 Binary & text responses via `setResponseType()`  
 - 🚫 Optional error ignoring with `.ignore()`  
 - 🔐 Easy token-based authentication  
 
@@ -30,7 +31,7 @@
 npm install sharepoint-client-api
 # or
 yarn add sharepoint-client-api
-```
+````
 
 ---
 
@@ -98,17 +99,46 @@ await sp
 
 ---
 
+### 🧾 Setting response type
+
+```ts
+await sp
+  .api("mysite", "lists")
+  .setResponseType("arraybuffer") // useful for file/binary downloads
+  .get();
+```
+
+Supported response types include:
+
+* `"json"`
+* `"text"`
+* `"arraybuffer"`
+* `"blob"`
+* `"stream"`
+* `"document"` 
+
+Useful for:
+
+✔ file exports
+✔ binary data
+✔ text-only responses
+✔ streaming content
+
+---
+
 ## 🧱 Query Builder Methods
 
-| Method                       | Description             |
-| ---------------------------- | ----------------------- |
-| `select(fields)`             | Choose specific fields  |
-| `filter(condition)`          | OData filter condition  |
-| `expand(fields)`             | Expand related entities |
-| `orderBy(field, ascending?)` | Sort results            |
-| `top(count)`                 | Limit number of results |
-| `skip(count)`                | Skip results            |
-| `rawQuery(params)`           | Add custom query params |
+| Method                       | Description                   |
+| ---------------------------- | ----------------------------- |
+| `select(fields)`             | Choose specific fields        |
+| `filter(condition)`          | OData filter condition        |
+| `expand(fields)`             | Expand related entities       |
+| `orderBy(field, ascending?)` | Sort results                  |
+| `top(count)`                 | Limit number of results       |
+| `skip(count)`                | Skip results                  |
+| `rawQuery(params)`           | Add custom query params       |
+| `setHeaders(headers)`        | Attach HTTP headers           |
+| `setResponseType(type)`      | Configure Axios response type |
 
 ---
 
@@ -129,6 +159,7 @@ await sp
 * Ensure `.api()` or `.adminApi()` is called before making any request.
 * `.ignore()` allows safe API calls without throwing errors.
 * Supports full OData query syntax for SharePoint.
+* Supports binary and streaming responses via `setResponseType()`.
 
 ---
 
@@ -136,6 +167,7 @@ await sp
 
 This project is licensed under the [MIT License](./LICENSE).
 
-
 ---
+
 ⭐ If you find this package helpful, consider giving it a star on [GitHub](https://github.com/rayen-creator/sharepoint-client-api) !
+
