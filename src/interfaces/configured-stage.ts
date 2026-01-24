@@ -1,3 +1,5 @@
+import { AxiosRequestConfig } from "axios";
+
 /**
  * Fluent stage of an API request after endpoint selection.
  * Allows chaining query modifiers, headers, and performing HTTP requests.
@@ -32,6 +34,9 @@ export interface ConfiguredStage {
 
   /** Add raw query parameters */
   rawQuery(params: Record<string, any>): ConfiguredStage;
+
+  /** Add response type */
+  setResponseType(type: AxiosRequestConfig["responseType"]): ConfiguredStage;
 
   /** Execute a GET request */
   get(): Promise<any>;
