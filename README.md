@@ -158,6 +158,9 @@ Useful for:
 
 * Ensure `.api()` or `.adminApi()` is called before making any request.
 * `.ignore()` allows safe API calls without throwing errors.
+* Each `.api()` / `.adminApi()` call creates an independent request, so requests can safely run in parallel.
+* The site can be a name (`"mysite"`), a path (`"teams/myteam"`) or `""` for the root site.
+* Query values are URL-encoded for you. Pass them unencoded.
 * Supports full OData query syntax for SharePoint.
 * Supports binary and streaming responses via `setResponseType()`.
 

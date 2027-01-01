@@ -7,7 +7,7 @@ import { ConfiguredStage } from './configured-stage';
 export interface InitialStage {
   /**
    * Start a request for a specific site and endpoint
-   * @param siteName SharePoint site name
+   * @param siteName Site name, a 'sites/' or 'teams/' path, or '' for the root site
    * @param endpoint Endpoint path (relative)
    */
   api(siteName: string, endpoint: string): ConfiguredStage;
