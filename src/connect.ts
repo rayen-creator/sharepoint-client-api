@@ -1,6 +1,5 @@
-import axios from 'axios';
-import qs from 'qs';
 import { MicrosoftSharePointWrapper } from './client';
+import { describeError, mergeHeaders, send } from './http';
 import { SharePointAuthOptions } from './interfaces/sharepoint-auth-options';
 
 /**
@@ -15,7 +14,7 @@ async function fetchSharePointAccessToken(
     options;
   const tokenUrl = `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`;
 
-  const body = qs.stringify({
+  const body = new URLSearchParams({
     client_id: appCredentials.clientId,
     client_secret: appCredentials.clientSecret,
     refresh_token: refreshToken,
@@ -25,19 +24,18 @@ async function fetchSharePointAccessToken(
 
   let accessToken: string | undefined;
   try {
-    const { data } = await axios.post(tokenUrl, body, {
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    const data = await send(tokenUrl, {
+      method: 'POST',
+      headers: mergeHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }),
+      body,
     });
 
     accessToken = data.access_token;
   } catch (error: any) {
-    const status = error.response?.status;
-    const message =
-      error.response?.data?.error_description ||
-      error.response?.data?.error ||
-      error.message;
+    const { status, data, message: reason } = describeError(error);
+    const message = data?.error_description || data?.error || reason;
 
-    // The axios error is not attached: its config contains the client secret.
+    // The original error is not attached: its request contains the client secret.
     throw new Error(
       `Failed to obtain access token for SharePoint${
         status ? ` (Status: ${status})` : ''

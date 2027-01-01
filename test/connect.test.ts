@@ -69,3 +69,10 @@ it('uses an explicit scope when given', async () => {
   await connectWithSharePoint({ ...options, scope: 'custom' });
   expect(sentBody.scope).toBe('custom');
 });
+
+it('does not leak the secret on a network failure', async () => {
+  tokenEndpoint().replyWithError(new Error('ECONNREFUSED'));
+  const error = await connectWithSharePoint(options).catch((e) => e);
+  expect(error.message).toContain('ECONNREFUSED');
+  expect(inspect(error, { depth: null })).not.toContain('top-secret');
+});

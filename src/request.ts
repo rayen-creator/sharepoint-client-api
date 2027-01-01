@@ -1,6 +1,7 @@
-import axios, { AxiosRequestConfig } from 'axios';
 import { ConfiguredStage } from './interfaces/configured-stage';
 import { HttpMethod } from './enums/http-method';
+import { describeError, mergeHeaders, send } from './http';
+import { SharePointResponseType } from './interfaces/response-type';
 
 /**
  * A single SharePoint request. Each instance owns its query, headers and error
@@ -10,7 +11,7 @@ export class SharePointRequest implements ConfiguredStage {
   private tempHeaders: Record<string, any> = {};
   private shouldIgnoreErrors = false;
   private queryParams: Record<string, string> = {};
-  private responseType?: AxiosRequestConfig['responseType'];
+  private responseType?: SharePointResponseType;
 
   /**
    * @param baseUrl URL of the site or admin host, without a trailing slash
@@ -113,10 +114,11 @@ export class SharePointRequest implements ConfiguredStage {
   }
 
   /**
-   * Set the expected response type for the request.
-   * @param type Response type (e.g., 'json', 'arraybuffer')
+   * Set how the response body is returned. By default JSON is parsed and
+   * anything else is returned as text.
+   * @param type Response type (e.g., 'arraybuffer' for file downloads)
    */
-  setResponseType(type: AxiosRequestConfig['responseType']): ConfiguredStage {
+  setResponseType(type?: SharePointResponseType): ConfiguredStage {
     this.responseType = type;
     return this;
   }
@@ -131,17 +133,15 @@ export class SharePointRequest implements ConfiguredStage {
    * IF-MATCH, ...) are meant for the actual request.
    */
   private async getRequestDigest(): Promise<string> {
-    const isAuthorization = ([key]: [string, any]) =>
-      key.toLowerCase() === 'authorization';
-    const override = Object.entries(this.tempHeaders).filter(isAuthorization);
-    const defaults = Object.entries(this.headers).filter(
-      (entry) => override.length === 0 || !isAuthorization(entry)
+    const authorization = Object.entries(this.tempHeaders).filter(
+      ([name]) => name.toLowerCase() === 'authorization'
     );
-
-    const response = await axios.post(`${this.baseUrl}/_api/contextinfo`, null, {
-      headers: Object.fromEntries([...defaults, ...override]),
+    const data = await send(`${this.baseUrl}/_api/contextinfo`, {
+      method: HttpMethod.POST,
+      repeatable: true,
+      headers: mergeHeaders(this.headers, Object.fromEntries(authorization)),
     });
-    return response.data.d.GetContextWebInformation.FormDigestValue;
+    return data.d.GetContextWebInformation.FormDigestValue;
   }
 
   /** Build an encoded query string, keeping the literal `$` of OData options */
@@ -164,26 +164,24 @@ export class SharePointRequest implements ConfiguredStage {
    */
   private async makeRequest(method: HttpMethod, data?: any) {
     const url = `${this.baseUrl}/_api/${this.endpoint.replace(/^\/+/, '')}${this.buildQueryString()}`;
-    const headers = { ...this.headers, ...this.tempHeaders };
 
     try {
+      const headers = mergeHeaders(this.headers, this.tempHeaders);
       if (method !== HttpMethod.GET) {
-        headers['X-RequestDigest'] = await this.getRequestDigest();
+        headers.set('X-RequestDigest', await this.getRequestDigest());
       }
 
-      const response = await axios({
-        url,
+      return await send(url, {
         method,
         headers,
-        data: method !== HttpMethod.GET ? JSON.stringify(data) : undefined,
-        ...(this.responseType ? { responseType: this.responseType } : {}),
+        body: method !== HttpMethod.GET ? JSON.stringify(data) : undefined,
+        responseType: this.responseType,
       });
-      return response.data;
     } catch (error: any) {
-      const status = error.response?.status;
-      const spError = error.response?.data?.error;
+      const { status, data: errorData, message: reason } = describeError(error);
+      const spError = errorData?.error;
       const message =
-        spError?.message?.value || error.message || 'Unknown SharePoint API error';
+        spError?.message?.value || reason || 'Unknown SharePoint API error';
 
       if (this.shouldIgnoreErrors) {
         console.warn(

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import nock from 'nock';
-import { connectWithToken } from '../src';
+import { connectWithToken, MicrosoftSharePointWrapper } from '../src';
 
 const HOST = 'contoso.sharepoint.com';
 const digestBody = (value: string) => ({
@@ -222,6 +222,179 @@ it('reports SharePoint error details', async () => {
   );
 });
 
+describe('responses', () => {
+  const api = () => connectWithToken(HOST, 'token').api('a', 'items');
+  const server = () => nock(`https://${HOST}`);
+  const digest = () =>
+    server().post('/sites/a/_api/contextinfo').reply(200, digestBody('digest'));
+
+  it('returns an empty string for 204', async () => {
+    digest();
+    server().delete('/sites/a/_api/items').reply(204);
+    await expect(api().delete()).resolves.toBe('');
+  });
+
+  it('returns text when the body is not JSON', async () => {
+    server().get('/sites/a/_api/items').reply(200, 'plain');
+    await expect(api().get()).resolves.toBe('plain');
+  });
+
+  it('reports the status of a non-JSON error', async () => {
+    server().get('/sites/a/_api/items').reply(502, '<html>Bad gateway</html>');
+    await expect(api().get()).rejects.toThrow('(Status: 502)');
+  });
+
+  it('reports the cause of a network failure', async () => {
+    digest();
+    server()
+      .post('/sites/a/_api/items')
+      .replyWithError(new Error('getaddrinfo ENOTFOUND'));
+    await expect(api().post({})).rejects.toThrow('ENOTFOUND');
+  });
+
+  it('removes a default header overridden with null', async () => {
+    let headers: Record<string, string> = {};
+    server()
+      .get('/sites/a/_api/items')
+      .reply((request: Request) => {
+        headers = Object.fromEntries(request.headers);
+        return [200, {}];
+      });
+    await api().setHeaders({ Authorization: null }).get();
+    expect(headers['authorization']).toBeUndefined();
+  });
+
+  it('asks for JSON when no Accept header is set', async () => {
+    server()
+      .get('/sites/a/_api/items')
+      .matchHeader('Accept', /^application\/json/)
+      .reply(200, { ok: true });
+    const sp = new MicrosoftSharePointWrapper(HOST, { Authorization: 'Bearer t' });
+    await expect(sp.api('a', 'items').get()).resolves.toEqual({ ok: true });
+  });
+
+  it('applies ignore() to an invalid header value', async () => {
+    await expect(
+      api().setHeaders({ 'X-T': '日本' }).ignore().get()
+    ).resolves.toBeNull();
+  });
+
+  it('does not time out a slow response', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      server()
+        .get('/sites/a/_api/items')
+        .reply(async () => {
+          await gate;
+          return [200, { ok: true }];
+        });
+      const result = api().get();
+      result.catch(() => {});
+      await vi.advanceTimersByTimeAsync(60_000);
+      release();
+      await expect(result).resolves.toEqual({ ok: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lets setHeaders() replace a default whatever its case', async () => {
+    server()
+      .get('/sites/a/_api/items')
+      .matchHeader('Accept', 'application/json;odata=nometadata')
+      .reply(200, { ok: true });
+    await expect(
+      api().setHeaders({ accept: 'application/json;odata=nometadata' }).get()
+    ).resolves.toEqual({ ok: true });
+  });
+});
+
+describe('throttling', () => {
+  const api = () => connectWithToken(HOST, 'token').api('a', 'items');
+  const server = () => nock(`https://${HOST}`);
+  const digest = () =>
+    server().post('/sites/a/_api/contextinfo').reply(200, digestBody('digest'));
+
+  it('waits for Retry-After, then retries', async () => {
+    server()
+      .get('/sites/a/_api/items')
+      .reply(429, '', { 'Retry-After': '1' })
+      .get('/sites/a/_api/items')
+      .reply(200, { ok: true });
+    const start = Date.now();
+    await expect(api().get()).resolves.toEqual({ ok: true });
+    expect(Date.now() - start).toBeGreaterThanOrEqual(950);
+  });
+
+  it('retries a POST with its body on 429', async () => {
+    digest();
+    server()
+      .post('/sites/a/_api/items', { Title: 'x' })
+      .reply(429)
+      .post('/sites/a/_api/items', { Title: 'x' })
+      .reply(201, { ok: true });
+    await expect(api().post({ Title: 'x' })).resolves.toEqual({ ok: true });
+  });
+
+  const failures: [string, (s: nock.Interceptor) => unknown][] = [
+    ['503', (s) => s.reply(503)],
+    ['a network error', (s) => s.replyWithError('reset')],
+  ];
+  const writes = ['post', 'put', 'patch', 'delete'] as const;
+
+  it.each(writes.flatMap((m) => failures.map(([name, fail]) => ({ m, name, fail }))))(
+    'sends $m only once on $name',
+    async ({ m, fail }) => {
+      digest();
+      let calls = 0;
+      fail(
+        server()
+          .persist()
+          .intercept('/sites/a/_api/items', m.toUpperCase(), () => {
+            calls += 1;
+            return true;
+          })
+      );
+      await expect((m === 'delete' ? api().delete() : api()[m]({}))).rejects.toThrow();
+      expect(calls).toBe(1);
+    }
+  );
+
+  it.each(writes)('retries %s on 429', async (m) => {
+    digest();
+    server()
+      .intercept('/sites/a/_api/items', m.toUpperCase())
+      .reply(429)
+      .intercept('/sites/a/_api/items', m.toUpperCase())
+      .reply(200, { ok: true });
+    await expect((m === 'delete' ? api().delete() : api()[m]({}))).resolves.toEqual({ ok: true });
+  });
+
+  it('retries the digest call on 503', async () => {
+    server().post('/sites/a/_api/contextinfo').reply(503);
+    digest();
+    server().delete('/sites/a/_api/items').reply(204);
+    await expect(api().delete()).resolves.toBe('');
+  });
+
+  it.each([
+    ['503', (s: nock.Interceptor) => s.reply(503)],
+    ['a network error', (s: nock.Interceptor) => s.replyWithError('reset')],
+  ])('retries a GET on %s', async (_name, fail) => {
+    fail(server().get('/sites/a/_api/items'));
+    server().get('/sites/a/_api/items').reply(200, { ok: true });
+    await expect(api().get()).resolves.toEqual({ ok: true });
+  });
+
+  it('gives up after 2 retries', async () => {
+    const scope = server().get('/sites/a/_api/items').times(3).reply(429);
+    await expect(api().get()).rejects.toThrow('(Status: 429)');
+    expect(scope.isDone()).toBe(true);
+  });
+});
+
 describe('setResponseType()', () => {
   const bytes = Buffer.from([0x50, 0x4b, 0x00, 0xff, 0xfe, 0x80]);
   const get = (type: any, body: any = bytes) => {
@@ -241,6 +414,30 @@ describe('setResponseType()', () => {
     const chunks: Buffer[] = [];
     for await (const chunk of stream) chunks.push(Buffer.from(chunk));
     expect(Buffer.concat(chunks).equals(bytes)).toBe(true);
+  });
+
+  it('returns an empty stream for 204', async () => {
+    nock(`https://${HOST}`).get('/sites/a/_api/file').reply(204);
+    const stream = await connectWithToken(HOST, 'token')
+      .api('a', 'file')
+      .setResponseType('stream')
+      .get();
+    for await (const _chunk of stream) throw new Error(`unexpected ${_chunk}`);
+  });
+
+  it('returns a Blob', async () => {
+    const blob = await get('blob');
+    expect(Buffer.from(await blob.arrayBuffer()).equals(bytes)).toBe(true);
+  });
+
+  it('still reports SharePoint errors for binary requests', async () => {
+    nock(`https://${HOST}`).get('/sites/a/_api/file').reply(404, spError('No file'));
+    await expect(
+      connectWithToken(HOST, 'token')
+        .api('a', 'file')
+        .setResponseType('arraybuffer')
+        .get()
+    ).rejects.toThrow('No file');
   });
 
   it('does not parse JSON for text', async () => {
