@@ -115,7 +115,8 @@ Supported response types include:
 * `"arraybuffer"`
 * `"blob"`
 * `"stream"`
-* `"document"` 
+
+In Node.js, `"arraybuffer"` returns a `Buffer` and `"stream"` a Node `Readable`.
 
 Useful for:
 
@@ -138,7 +139,7 @@ Useful for:
 | `skip(count)`                | Skip results                  |
 | `rawQuery(params)`           | Add custom query params       |
 | `setHeaders(headers)`        | Attach HTTP headers           |
-| `setResponseType(type)`      | Configure Axios response type |
+| `setResponseType(type)`      | Choose how the body is returned |
 
 ---
 
@@ -158,6 +159,12 @@ Useful for:
 
 * Ensure `.api()` or `.adminApi()` is called before making any request.
 * `.ignore()` allows safe API calls without throwing errors.
+* Each `.api()` / `.adminApi()` call creates an independent request, so requests can safely run in parallel.
+* The site can be a name (`"mysite"`), a path (`"teams/myteam"`) or `""` for the root site.
+* Query values are URL-encoded for you. Pass them unencoded.
+* Throttled requests (429) are retried up to 2 times, honouring `Retry-After`. `get` is also retried on 503 and network errors; writes are not, because they may already have been applied.
+* Requires Node.js 22.12 or later.
+* Behind a proxy: set `NODE_USE_ENV_PROXY=1` (Node.js 22.21+ or 24+) for `HTTPS_PROXY` to be used.
 * Supports full OData query syntax for SharePoint.
 * Supports binary and streaming responses via `setResponseType()`.
 

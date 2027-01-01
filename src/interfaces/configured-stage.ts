@@ -1,4 +1,4 @@
-import { AxiosRequestConfig } from "axios";
+import { SharePointResponseType } from './response-type';
 
 /**
  * Fluent stage of an API request after endpoint selection.
@@ -11,7 +11,7 @@ export interface ConfiguredStage {
    */
   setHeaders(overrides: Record<string, any>): ConfiguredStage;
 
-  /** Skip this request when executing (for conditional chains) */
+  /** Return null instead of throwing if this request fails */
   ignore(): ConfiguredStage;
 
   /** Select specific fields from the response */
@@ -35,8 +35,8 @@ export interface ConfiguredStage {
   /** Add raw query parameters */
   rawQuery(params: Record<string, any>): ConfiguredStage;
 
-  /** Add response type */
-  setResponseType(type: AxiosRequestConfig["responseType"]): ConfiguredStage;
+  /** Set how the response body is returned */
+  setResponseType(type?: SharePointResponseType): ConfiguredStage;
 
   /** Execute a GET request */
   get(): Promise<any>;

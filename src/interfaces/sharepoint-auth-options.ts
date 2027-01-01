@@ -12,7 +12,7 @@ export interface SharePointAuthOptions {
   tenantId: string;
   /** Refresh token for obtaining an access token */
   refreshToken: string;
-  /** Optional OAuth2 scope (default: SharePoint online) */
+  /** Optional OAuth2 scope (default: `https://{siteHostname}/.default`) */
   scope?: string;
   /** Optional grant type (default: 'refresh_token') */
   grantType?: string;
